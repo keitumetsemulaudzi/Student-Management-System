@@ -1,13 +1,9 @@
 #include "mainwindow.h"
-#include "studentinfo.h"
 
 #include <QWidget>
 #include <QVBoxLayout>
-#include <QRegularExpression>
-#include <QRegularExpressionValidator>
-#include <QIntValidator>
+#include <QHBoxLayout>
 #include <QMessageBox>
-#include <QTextStream>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -16,91 +12,233 @@ MainWindow::MainWindow(QWidget *parent)
     QWidget *centralWidget = new QWidget(this);
     setCentralWidget(centralWidget);
 
-    // Labels
-    enterStudNumLbl = new QLabel("Student Number:");
-    enterModuleLbl = new QLabel("Module Code:");
-    enterMarkLbl = new QLabel("Mark:");
+    // Process
+    process = new QProcess(this);
 
-    // Line edits
-    studentNumEdt = new QLineEdit();
-    moduleCodeEdt = new QLineEdit();
-    markEdt = new QLineEdit();
+    // Student list
+    studentList = StudentList::getInstance();
+    studentList->loadFromXML();
 
-    // Button
-    recordBtn = new QPushButton("Record");
+    // Buttons
+    addStudentBtn = new QPushButton("Add Student");
+    displayBtn = new QPushButton("Display");
+    averageBtn = new QPushButton("Average");
+    graduateBtn = new QPushButton("Graduate?");
 
-    // Placeholders
-    studentNumEdt->setPlaceholderText("1234");
-    moduleCodeEdt->setPlaceholderText("COS3711");
-    markEdt->setPlaceholderText("0 - 100");
+    // Title labels
+    searchLbl = new QLabel("Search Student:");
 
-    // Validators
-    studentNumEdt->setValidator(
-        new QRegularExpressionValidator(
-            QRegularExpression("^\\d{4}$"), this));
+    studentNumTitleLbl = new QLabel("Student Number:");
+    moduleCodeTitleLbl = new QLabel("Module Code:");
+    markTitleLbl = new QLabel("Mark:");
+    averageTitleLbl = new QLabel("Average:");
+    graduateTitleLbl = new QLabel("Graduation:");
 
-    moduleCodeEdt->setValidator(
-        new QRegularExpressionValidator(
-            QRegularExpression("^[A-Z]{3}[123]\\d{2}[A-Za-z0-9]$"), this));
+    // Output labels
+    studentNumLbl = new QLabel("-");
+    moduleCodeLbl = new QLabel("-");
+    markLbl = new QLabel("-");
+    averageLbl = new QLabel("-");
+    graduateLbl = new QLabel("-");
 
-    markEdt->setValidator(new QIntValidator(0,100,this));
+    // Search edit
+    searchEdt = new QLineEdit();
+    searchEdt->setPlaceholderText("Enter Student Number");
 
-    // Layout
-    QVBoxLayout *layout = new QVBoxLayout();
+    // Layouts
+    QVBoxLayout *mainLayout = new QVBoxLayout();
 
-    layout->addWidget(enterStudNumLbl);
-    layout->addWidget(studentNumEdt);
+    QHBoxLayout *searchLayout = new QHBoxLayout();
+    searchLayout->addWidget(searchLbl);
+    searchLayout->addWidget(searchEdt);
 
-    layout->addWidget(enterModuleLbl);
-    layout->addWidget(moduleCodeEdt);
+    QHBoxLayout *studentLayout = new QHBoxLayout();
+    studentLayout->addWidget(studentNumTitleLbl);
+    studentLayout->addWidget(studentNumLbl);
 
-    layout->addWidget(enterMarkLbl);
-    layout->addWidget(markEdt);
+    QHBoxLayout *moduleLayout = new QHBoxLayout();
+    moduleLayout->addWidget(moduleCodeTitleLbl);
+    moduleLayout->addWidget(moduleCodeLbl);
 
-    layout->addWidget(recordBtn);
+    QHBoxLayout *markLayout = new QHBoxLayout();
+    markLayout->addWidget(markTitleLbl);
+    markLayout->addWidget(markLbl);
 
-    centralWidget->setLayout(layout);
+    QHBoxLayout *averageLayout = new QHBoxLayout();
+    averageLayout->addWidget(averageTitleLbl);
+    averageLayout->addWidget(averageLbl);
+
+    QHBoxLayout *graduateLayout = new QHBoxLayout();
+    graduateLayout->addWidget(graduateTitleLbl);
+    graduateLayout->addWidget(graduateLbl);
+
+    mainLayout->addLayout(searchLayout);
+
+    mainLayout->addSpacing(10);
+
+    mainLayout->addLayout(studentLayout);
+    mainLayout->addLayout(moduleLayout);
+    mainLayout->addLayout(markLayout);
+    mainLayout->addLayout(averageLayout);
+    mainLayout->addLayout(graduateLayout);
+
+    mainLayout->addSpacing(15);
+
+    mainLayout->addWidget(addStudentBtn);
+    mainLayout->addWidget(displayBtn);
+    mainLayout->addWidget(averageBtn);
+    mainLayout->addWidget(graduateBtn);
+
+    centralWidget->setLayout(mainLayout);
 
     // Window
-    setWindowTitle("GetStudent");
-    resize(350,220);
+    setWindowTitle("Student Manager");
+    resize(420, 300);
 
-    // Button connection
-    connect(recordBtn,&QPushButton::clicked,this,
-            &MainWindow::recordButtonClicked);
+    // Connections
+    connect(addStudentBtn,
+            &QPushButton::clicked,
+            this,
+            &MainWindow::addStudentClicked);
+
+    connect(displayBtn,
+            &QPushButton::clicked,
+            this,
+            &MainWindow::displayStudent);
+
+    connect(averageBtn,
+            &QPushButton::clicked,
+            this,
+            &MainWindow::displayAverage);
+
+    connect(graduateBtn,
+            &QPushButton::clicked,
+            this,
+            &MainWindow::displayGraduate);
+
+    connect(process,
+            &QProcess::readyReadStandardOutput,
+            this,
+            &MainWindow::readStudentData);
 }
 
 MainWindow::~MainWindow()
 {
+    studentList->saveToXML();
 }
 
-void MainWindow::recordButtonClicked()
+void MainWindow::addStudentClicked()
 {
-    // validation
-    if(!studentNumEdt->hasAcceptableInput() ||
-        !moduleCodeEdt->hasAcceptableInput() ||
-        !markEdt->hasAcceptableInput())
+    process->start("GetStudent.exe");
+
+    if (!process->waitForStarted())
+    {
+        QMessageBox::critical(this,
+                              "Error",
+                              "Unable to start GetStudent.exe");
+    }
+}
+
+void MainWindow::readStudentData()
+{
+    QString output = process->readAllStandardOutput().trimmed();
+
+    QStringList data = output.split(",");
+
+    if (data.size() != 3)
     {
         QMessageBox::warning(this,
-                             "Invalid Input",
-                             "Please enter valid student information.");
+                             "Error",
+                             "Invalid data received.");
         return;
     }
 
-    StudentInfo student;
+    QString number = data.at(0);
+    QString module = data.at(1);
+    int mark = data.at(2).toInt();
 
-    student.setStudentNum(studentNumEdt->text());
-    student.setModuleCode(moduleCodeEdt->text());
-    student.setMark(markEdt->text().toInt());
+    int index = studentList->findStudent(number);
 
-    QString output =
-        student.getStudentNum() + "," +
-        student.getModuleCode() + "," +
-        QString::number(student.getMark());
+    Student *student = nullptr;
 
-    QTextStream out(stdout);
-    out << output << Qt::endl;
+    if (index == -1)
+    {
+        student = new Student();
 
-    qDebug() << output;
+        student->setNumber(number);
 
+        student->addModule(module, mark);
+
+        studentList->addStudent(student);
+    }
+    else
+    {
+        student = studentList->getStudent(index);
+
+        student->addModule(module, mark);
+    }
+
+    studentNumLbl->setText(number);
+    moduleCodeLbl->setText(module);
+    markLbl->setText(QString::number(mark));
+
+    averageLbl->setText("-");
+    graduateLbl->setText("-");
+}
+
+Student *MainWindow::findCurrentStudent()
+{
+    QString studentNumber = searchEdt->text().trimmed();
+
+    int index = studentList->findStudent(studentNumber);
+
+    if (index == -1)
+    {
+        QMessageBox::warning(this,
+                             "Student",
+                             "Student not found.");
+
+        return nullptr;
+    }
+
+    return studentList->getStudent(index);
+}
+
+void MainWindow::displayStudent()
+{
+    Student *student = findCurrentStudent();
+
+    if (student == nullptr)
+        return;
+
+    studentNumLbl->setText(student->getNumber());
+
+    if (!student->getModules().isEmpty())
+    {
+        auto it = student->getModules().constEnd();
+        --it;
+
+        moduleCodeLbl->setText(it.key());
+        markLbl->setText(QString::number(it.value()));
+    }
+}
+
+void MainWindow::displayAverage()
+{
+    Student *student = findCurrentStudent();
+
+    if (student == nullptr)
+        return;
+
+    averageLbl->setText(QString::number(student->average(), 'f', 2));
+}
+
+void MainWindow::displayGraduate()
+{
+    Student *student = findCurrentStudent();
+
+    if (student == nullptr)
+        return;
+
+    graduateLbl->setText(student->graduate() ? "YES" : "NO");
 }
